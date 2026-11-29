@@ -90,7 +90,7 @@ geode::Result<> setupModifiedDeltaPatches() {
     (void)patch->disable();
 
     Bot::get().onTpsChanged.push_back([patch](double) {
-        patch->updateBytes(TPStoBytes());
+        (void)patch->updateBytes(TPStoBytes());
     });
 
 #elif defined(GEODE_IS_ARM_MAC)
@@ -99,10 +99,13 @@ geode::Result<> setupModifiedDeltaPatches() {
         return geode::Err("failed to find getModifiedDelta patch address");
 
     using namespace arm64;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
     auto bytes = Builder(addr)
                      .ldr(Register::x9, Register::x19, offsetof(GJBaseGameLayer, m_loadingLayer))
                      .nop()
                      .build();
+#pragma clang diagnostic pop
 
     auto patchRes = geode::Mod::get()->patch(addr + base, std::move(bytes));
     if (!patchRes)

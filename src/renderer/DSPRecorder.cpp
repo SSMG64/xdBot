@@ -19,7 +19,9 @@ void DSPRecorder::init() {
     auto* system = FMODAudioEngine::sharedEngine()->m_system;
 
     FMOD_DSP_DESCRIPTION desc = {};
-    std::strncpy(desc.name, "xdbot_capture", sizeof(desc.name));
+    constexpr char captureName[] = "xdbot_capture";
+    static_assert(sizeof(captureName) <= sizeof(desc.name));
+    std::memcpy(desc.name, captureName, sizeof(captureName));
     desc.numinputbuffers  = 1;
     desc.numoutputbuffers = 1;
     desc.read = [](FMOD_DSP_STATE*, float* inbuffer, float* outbuffer,

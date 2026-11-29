@@ -21,6 +21,11 @@ endif()
 
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
+# 2.2081 bindings generate iOS FMOD functions without including the FMOD header
+if (("${CMAKE_SYSTEM_NAME}" STREQUAL "iOS" OR IOS) AND TARGET GeodeBindings)
+    target_compile_options(GeodeBindings PRIVATE "SHELL:-include \"$ENV{GEODE_SDK}/loader/include/Geode/fmod/fmod.hpp\"")
+endif()
+
 CPMAddPackage("gh:prevter/msgpack-for-matjson#12edd5a")
 CPMAddPackage("gh:prevter/sinaps#b9c3434")
 CPMAddPackage("gh:maxnut/GDR-converter#71104a9")
