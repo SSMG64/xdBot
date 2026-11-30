@@ -31,4 +31,33 @@ CPMAddPackage("gh:prevter/sinaps#b9c3434")
 CPMAddPackage("gh:maxnut/GDR-converter#71104a9")
 target_link_libraries(${PROJECT_NAME} sinaps libGDR GDRconverter)
 
+set(ECLIPSE_API_VERSION 1.9.4)
+set(ECLIPSE_API_ROOT ${CMAKE_CURRENT_BINARY_DIR}/eclipse-api)
+set(ECLIPSE_API_HEADER ${ECLIPSE_API_ROOT}/eclipse.eclipse-menu/include/config.hpp)
+
+if (NOT EXISTS ${ECLIPSE_API_HEADER})
+    set(ECLIPSE_API_PACKAGE ${ECLIPSE_API_ROOT}/eclipse.eclipse-menu.geode)
+    foreach (ECLIPSE_API_ATTEMPT RANGE 1 3)
+        file(DOWNLOAD
+            https://api.geode-sdk.org/v1/mods/eclipse.eclipse-menu/versions/${ECLIPSE_API_VERSION}/download
+            ${ECLIPSE_API_PACKAGE}
+            STATUS ECLIPSE_API_STATUS
+        )
+        list(GET ECLIPSE_API_STATUS 0 ECLIPSE_API_CODE)
+        if (ECLIPSE_API_CODE EQUAL 0)
+            break()
+        endif()
+    endforeach()
+    if (NOT ECLIPSE_API_CODE EQUAL 0)
+        message(FATAL_ERROR "Failed to download Eclipse Menu ${ECLIPSE_API_VERSION}: ${ECLIPSE_API_STATUS}")
+    endif()
+    file(ARCHIVE_EXTRACT INPUT ${ECLIPSE_API_PACKAGE} DESTINATION ${ECLIPSE_API_ROOT}/eclipse.eclipse-menu)
+    file(REMOVE ${ECLIPSE_API_PACKAGE})
+    if (NOT EXISTS ${ECLIPSE_API_HEADER})
+        message(FATAL_ERROR "Eclipse Menu ${ECLIPSE_API_VERSION} package does not contain include/config.hpp")
+    endif()
+endif()
+
+target_include_directories(${PROJECT_NAME} SYSTEM BEFORE PRIVATE ${ECLIPSE_API_ROOT})
+
 setup_geode_mod(${PROJECT_NAME})
