@@ -14,6 +14,7 @@ This repository is a fork of [ZiLko/xdBot](https://github.com/ZiLko/xdBot).
 
 - Macro recording and playback with three accuracy modes: Vanilla, Input Fixes and Frame Fixes
 - Macro saving and loading system, plus macro auto saving
+- Macro Repair for macros recorded on older versions of xdBot
 - Practice Fixes
 - Basic ClickBot and Auto Clicker
 - Renderer
@@ -77,6 +78,18 @@ New macros are saved as `.gdr2` by default. The default format can be changed in
 
 Loading is backwards compatible. GDR2 files are read natively, and everything else goes through xdBot's legacy macro reader and the [GDR converter](https://github.com/maxnut/GDR-converter), so macros from older xdBot versions and other bots keep working. Legacy `.xd` macros are converted to `.gdr2` when imported. Macros recorded before GD 2.2081 can still be played.
 
+### Macro Repair
+
+When you load a macro recorded on an xdBot version older than 2.6.0, xdBot asks whether it should check and test the macro for errors and repair them. Version 2.6.0 removed 2 delay frames, so older macros can desync or die in noclip.
+
+Choosing Check does this:
+
+1. Cleans up the macro file: inputs out of order, duplicate inputs, releases without a press, inputs with an invalid button and broken frame fixes are fixed.
+2. If the level the macro was recorded on is open (normal mode, not practice mode), replays the macro at high speed with several frame shifts and keeps the first shift that gets through the whole macro. The game restarts the level for each run, and a death during a test run only ends that run.
+3. Saves the result over the original file in the same format and keeps the original next to it as `name.gdr2.v2.5.0.bak`. Rename the backup to get the original back.
+
+A macro is only marked as compatible with the current version after a test run got through it. If no level is open, only the cleanup is saved and loading the macro again inside its level runs the timing test. If a shift helps but still does not get through the macro, xdBot asks before applying it. The prompt can be turned off with the Offer Macro Repair setting.
+
 On Windows, macOS and Android, macros, auto saves and renders go to `macros`, `autosaves` and `renders` inside the game directory by default, and each location can be changed in the mod settings.
 
 ## Building
@@ -105,6 +118,7 @@ A minimum version also makes the Geode CLI download the newest matching release 
 | `src/gdr` | GDR and legacy macro formats |
 | `src/hacks` | Clickbot, autoclicker, frame stepper, layout mode, TPS bypass, keybinds and other hacks |
 | `src/practice_fixes` | Practice fixes and checkpoint handling |
+| `src/repair` | Macro Repair: cleanup engine, trial planner and the load prompt and test flow |
 | `src/renderer` | Level renderer and audio recording |
 | `src/trajectory` | Trajectory preview |
 | `src/ui` | Menu, macro, settings and in-game UI layers |

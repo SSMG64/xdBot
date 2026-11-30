@@ -1,3 +1,13 @@
+# v2.6.1
+* Added Macro Repair. Loading a macro recorded on an older version of xdBot now offers to check and test it for errors and repair them. It cleans up the macro file (out of order, duplicate and stray inputs, broken frame fixes), then replays the macro in the level at high speed to find the frame shift that fixes desync, which can happen on macros recorded before 2.6.0 because 2 delay frames were removed. The original is always kept next to the macro as a .bak file.
+* Added the Offer Macro Repair setting to turn the prompt off.
+* Updated to Geode 5.11.2 and Eclipse Menu 1.9.4 (the last version for GD 2.2081).
+* Seed Modifier now uses its own generator with the same seeding Geode had before 5.8.0, so a seed gives the same results on newer Geode versions.
+* Fix build errors on iOS (missing FMOD header) and macOS ARM (offsetof warning and unused result in the TPS bypass patch).
+* Fix the renderer audio capture name being copied with strncpy.
+* Update GitHub Actions to checkout v7 and upload-artifact v7.
+* Add a README.
+
 # v2.6.0
 * Renderer is now cross-platform, with one pass audio (meaning both video and audio will be recorded on the same attempt!)
 * Rewrite TPS bypass and make it compatible with Eclipse.

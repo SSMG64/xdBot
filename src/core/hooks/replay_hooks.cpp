@@ -1,6 +1,7 @@
 #include "../bot.hpp"
 
 #include "../../practice_fixes/practice_fixes.hpp"
+#include "../../repair/macro_repair_flow.hpp"
 #include "../../trajectory/trajectory.hpp"
 #include "../../ui/layers/record_layer.hpp"
 
@@ -84,9 +85,12 @@ class $modify(PlayLayer) {
             m_fields->delayedLevelRestart = -1;
             resetLevelFromStart();
         }
+
+        macro_repair_flow::tick(this);
     }
 
     void onQuit() {
+        macro_repair_flow::cancelTest();
         if (Mod::get()->getSettingValue<bool>("disable_speedhack") &&
             Bot::get().speedhackEnabled)
             Bot::toggleSpeedhack();
@@ -223,6 +227,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
         bot.previousFrame = frame;
 
+        macro_repair_flow::onStep(pl, frame);
+
         if (bot.state == state::recording)
             handleRecording(frame);
     }
@@ -319,8 +325,10 @@ class $modify(BGLHook, GJBaseGameLayer) {
             if (queuedMacroInput)
                 m_fields->queuedMacroInputs--;
 
-            if (bot.mod->getSavedValue<bool>("macro_ignore_inputs") && !m_fields->macroInput &&
-                !queuedMacroInput)
+            bool ignoreInputs = bot.mod->getSavedValue<bool>("macro_ignore_inputs") ||
+                                macro_repair_flow::isTesting();
+
+            if (ignoreInputs && !m_fields->macroInput && !queuedMacroInput)
                 return;
 
             return GJBaseGameLayer::handleButton(hold, button, player2);
@@ -378,6 +386,7 @@ class $modify(PauseLayer) {
     }
 
     void onQuit(CCObject* sender) {
+        macro_repair_flow::cancelTest();
         PauseLayer::onQuit(sender);
         Bot::resetState();
         Loader::get()->queueInMainThread([] {
@@ -390,6 +399,7 @@ class $modify(PauseLayer) {
     }
 
     void goEdit() {
+        macro_repair_flow::cancelTest();
         PauseLayer::goEdit();
         Bot::resetState();
         Loader::get()->queueInMainThread([] {

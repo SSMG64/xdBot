@@ -1,5 +1,6 @@
 #include "load_macro_layer.hpp"
 #include "../../core/macro_conversion.hpp"
+#include "../../repair/macro_repair_flow.hpp"
 #include "../settings/autosave_settings_layer.hpp"
 #include "macro_editor.hpp"
 
@@ -642,6 +643,7 @@ bool MacroCell::init(std::filesystem::path path,
 
 void MacroCell::handleLoad() {
     auto& bot = Bot::get();
+    std::filesystem::path macroPath = path;
 
     BotReplay newReplay;
 
@@ -723,6 +725,8 @@ void MacroCell::handleLoad() {
             ->show();
 
     Notification::create("Macro Loaded", NotificationIcon::Success)->show();
+
+    macro_repair_flow::offer(macroPath, bot.replay);
 }
 
 void MacroCell::onLoad(CCObject*) {

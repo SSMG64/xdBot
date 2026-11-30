@@ -6,7 +6,7 @@
 		"android": "2.2081",
 		"ios": "2.2081"
 	},
-	"version": "2.6.0",
+	"version": "2.6.1",
 	"id": "zilko.xdbot",
 	"name": "xdBot",
 	"developer": "Zilko",
@@ -219,6 +219,12 @@
 		"auto_stop_playing": {
 			"name": "Auto Stop Playing",
 			"description": "Stops playing the macro when it ends.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_repair_prompt": {
+			"name": "Offer Macro Repair",
+			"description": "Offers to check, test and repair macros recorded on older versions of xdBot when you load them.",
 			"type": "bool",
 			"default": true
 		},

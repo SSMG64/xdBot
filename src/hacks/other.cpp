@@ -1,5 +1,6 @@
 #include "../core/bot.hpp"
 #include "../practice_fixes/practice_fixes.hpp"
+#include "../repair/macro_repair_flow.hpp"
 #include "../ui/layers/record_layer.hpp"
 
 #include <unordered_set>
@@ -86,6 +87,9 @@ class $modify(PlayLayer) {
                 object
             );
         }
+
+        if (macro_repair_flow::interceptDeath())
+            return;
 
         if (!m_fields->slopeFix)
             m_fields->slopeFix = object;
