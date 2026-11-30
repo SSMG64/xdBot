@@ -6,6 +6,7 @@
 #include "../practice_fixes/checkpoint.hpp"
 #include "../renderer/renderer.hpp"
 #include "../settings/settings.hpp"
+#include "../utils/seed_generator.hpp"
 #include <Geode/Geode.hpp>
 #include <eclipse.eclipse-menu/include/config.hpp>
 
@@ -87,7 +88,7 @@ class Bot {
 #endif
     state state = none;
 
-    geode::utils::random::Generator gen;
+    SeedGenerator gen;
     std::unordered_map<CheckpointObject*, CheckpointData> checkpoints;
     std::unordered_set<int> allKeybinds;
     std::unordered_set<int> playedFrames;
