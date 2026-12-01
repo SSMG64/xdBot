@@ -5,12 +5,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace macro_repair {
 
 constexpr int kTimingModelVersion = 2600;
 constexpr int kMaxButton = 3;
+constexpr double kGraceSeconds = 3.0;
+constexpr uint64_t kRewindTolerance = 4;
+constexpr size_t kCoreShiftCount = 9;
+constexpr uint64_t kGradientMargin = 12;
 
 enum class Era { Current, Legacy, Other };
 
@@ -199,22 +204,53 @@ template <class In, class Fx>
 size_t shiftFrames(std::vector<In>& inputs, std::vector<Fx>& fixes, int delta) {
     size_t clamped = 0;
 
-    auto shifted = [&](int64_t frame) {
+    for (auto& input : inputs) {
+        int64_t frame = static_cast<int64_t>(input.frame);
         int64_t value = frame + delta;
+
+        if (delta < 0) {
+            if (frame <= 0) {
+                value = frame;
+            } else if (value < 1) {
+                ++clamped;
+                value = 1;
+            }
+        }
+
+        input.frame = static_cast<decltype(input.frame)>(value);
+    }
+
+    for (auto& fix : fixes) {
+        int64_t value = static_cast<int64_t>(fix.frame) + delta;
         if (value < 0) {
             ++clamped;
             value = 0;
         }
-        return value;
-    };
 
-    for (auto& input : inputs)
-        input.frame = static_cast<decltype(input.frame)>(shifted(static_cast<int64_t>(input.frame)));
-
-    for (auto& fix : fixes)
-        fix.frame = static_cast<decltype(fix.frame)>(shifted(static_cast<int64_t>(fix.frame)));
+        fix.frame = static_cast<decltype(fix.frame)>(value);
+    }
 
     return clamped;
+}
+
+enum class FixStyle { None, Input, Frame };
+
+template <class In, class Fx>
+FixStyle inferFixStyle(std::vector<In> const& inputs, std::vector<Fx> const& fixes) {
+    if (fixes.empty())
+        return FixStyle::None;
+
+    std::unordered_set<int64_t> inputFrames;
+    for (auto const& input : inputs)
+        inputFrames.insert(static_cast<int64_t>(input.frame));
+
+    size_t matching = 0;
+    for (auto const& fix : fixes) {
+        if (inputFrames.count(static_cast<int64_t>(fix.frame)))
+            ++matching;
+    }
+
+    return matching * 10 >= fixes.size() * 9 ? FixStyle::Input : FixStyle::Frame;
 }
 
 struct Trial {
@@ -234,7 +270,7 @@ struct Decision {
 };
 
 inline std::vector<int> candidateShifts() {
-    return {0, -2, 2, -1, 1, -3, 3, -4, 4};
+    return {0, -2, 2, -1, 1, -3, 3, -4, 4, -5, 5, -6, 6, -7, 7, -8, 8};
 }
 
 inline bool betterTrial(Trial const& a, Trial const& b) {
@@ -301,11 +337,83 @@ inline Decision decide(std::vector<Trial> const& trials, double framerate) {
     return decision;
 }
 
+inline uint64_t graceFrames(double framerate) {
+    if (!std::isfinite(framerate) || framerate <= 0.0)
+        framerate = 240.0;
+
+    return static_cast<uint64_t>(std::max(1.0, std::round(framerate * kGraceSeconds)));
+}
+
+enum class Signal { Running, Reached, Died };
+
+struct Observation {
+    Signal signal = Signal::Running;
+    uint64_t frame = 0;
+};
+
+class TrialWatch {
+  public:
+    void start(uint64_t lastInputFrame, uint64_t grace) {
+        *this = TrialWatch();
+        m_lastInputFrame = lastInputFrame;
+        m_grace = grace;
+        m_active = true;
+    }
+
+    bool active() const {
+        return m_active;
+    }
+
+    uint64_t peak() const {
+        return m_peak;
+    }
+
+    Observation observe(uint64_t frame, bool completed, bool inputsConsumed) {
+        if (!m_active)
+            return {Signal::Running, frame};
+
+        if (completed) {
+            m_active = false;
+            return {Signal::Reached, frame};
+        }
+
+        if (frame + kRewindTolerance < m_peak) {
+            m_active = false;
+            return {Signal::Died, m_peak};
+        }
+
+        m_peak = std::max(m_peak, frame);
+
+        if (inputsConsumed && frame >= m_lastInputFrame) {
+            if (!m_consumed) {
+                m_consumed = true;
+                m_consumedAt = frame;
+            }
+
+            if (frame >= m_consumedAt + m_grace) {
+                m_active = false;
+                return {Signal::Reached, frame};
+            }
+        }
+
+        return {Signal::Running, frame};
+    }
+
+  private:
+    bool m_active = false;
+    bool m_consumed = false;
+    uint64_t m_lastInputFrame = 0;
+    uint64_t m_grace = 0;
+    uint64_t m_consumedAt = 0;
+    uint64_t m_peak = 0;
+};
+
 class TrialPlanner {
   public:
-    TrialPlanner() : m_shifts(candidateShifts()) {}
+    TrialPlanner() : m_shifts(candidateShifts()), m_core(kCoreShiftCount) {}
 
-    explicit TrialPlanner(std::vector<int> shifts) : m_shifts(std::move(shifts)) {}
+    explicit TrialPlanner(std::vector<int> shifts)
+        : m_shifts(std::move(shifts)), m_core(m_shifts.size()) {}
 
     bool empty() const {
         return m_shifts.empty();
@@ -331,6 +439,11 @@ class TrialPlanner {
             return false;
         }
 
+        if (m_index + 1 == m_core && !hasGradient()) {
+            m_done = true;
+            return false;
+        }
+
         ++m_index;
         return true;
     }
@@ -348,7 +461,21 @@ class TrialPlanner {
     }
 
   private:
+    bool hasGradient() const {
+        if (m_trials.empty())
+            return false;
+
+        uint64_t baseline = m_trials.front().frame;
+        for (auto const& trial : m_trials) {
+            if (trial.frame > baseline + kGradientMargin)
+                return true;
+        }
+
+        return false;
+    }
+
     std::vector<int> m_shifts;
+    size_t m_core = 0;
     std::vector<Trial> m_trials;
     size_t m_index = 0;
     bool m_done = false;

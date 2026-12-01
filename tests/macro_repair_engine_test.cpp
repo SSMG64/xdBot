@@ -149,8 +149,8 @@ static void testShift() {
     auto copy = in;
     auto fcopy = fx;
     size_t clamped = shiftFrames(in, fx, -2);
-    CHECK(clamped == 3);
-    CHECK(in[0].frame == 0 && in[1].frame == 0 && in[2].frame == 8);
+    CHECK(clamped == 2);
+    CHECK(in[0].frame == 0 && in[1].frame == 1 && in[2].frame == 8);
     CHECK(fx[0].frame == 0 && fx[1].frame == 3);
     CHECK(sorted(in));
     in = copy;
@@ -205,7 +205,7 @@ static void testDecide() {
 
 static void testPlanner() {
     TrialPlanner p;
-    CHECK(p.total() == 9 && p.current() == 0);
+    CHECK(p.total() == 17 && p.current() == 0);
     CHECK(p.record(false, 50) == true);
     CHECK(p.current() == -2 && !p.done());
     CHECK(p.record(true, 900) == false);
@@ -219,6 +219,115 @@ static void testPlanner() {
     CHECK(q.done());
     CHECK(q.decide(240).shift == 1 || q.decide(240).shift == 0);
     CHECK(q.decide(240).improved == false);
+}
+
+static void testGraceFrames() {
+    CHECK(graceFrames(240) == 720);
+    CHECK(graceFrames(60) == 180);
+    CHECK(graceFrames(0) == 720);
+    CHECK(graceFrames(std::numeric_limits<double>::quiet_NaN()) == 720);
+}
+
+static void testWatchCompletion() {
+    TrialWatch w;
+    w.start(500, 720);
+    for (uint64_t f = 0; f < 300; ++f)
+        CHECK(w.observe(f, false, false).signal == Signal::Running);
+    auto o = w.observe(301, true, false);
+    CHECK(o.signal == Signal::Reached && o.frame == 301);
+    CHECK(!w.active());
+}
+
+static void testWatchConsumedNeedsGrace() {
+    TrialWatch w;
+    w.start(100, 50);
+    for (uint64_t f = 0; f < 100; ++f)
+        CHECK(w.observe(f, false, f > 90).signal == Signal::Running);
+    for (uint64_t f = 100; f < 150; ++f)
+        CHECK(w.observe(f, false, true).signal == Signal::Running);
+    auto o = w.observe(150, false, true);
+    CHECK(o.signal == Signal::Reached && o.frame == 150);
+}
+
+static void testWatchDeathAfterLastInput() {
+    TrialWatch w;
+    w.start(100, 50);
+    for (uint64_t f = 0; f <= 120; ++f)
+        CHECK(w.observe(f, false, f >= 100).signal == Signal::Running);
+    auto o = w.observe(2, false, false);
+    CHECK(o.signal == Signal::Died && o.frame == 120);
+}
+
+static void testWatchRewindTolerance() {
+    TrialWatch w;
+    w.start(1000, 50);
+    CHECK(w.observe(100, false, false).signal == Signal::Running);
+    CHECK(w.observe(97, false, false).signal == Signal::Running);
+    CHECK(w.observe(101, false, false).signal == Signal::Running);
+    CHECK(w.peak() == 101);
+    CHECK(w.observe(96, false, false).signal == Signal::Died);
+}
+
+static void testWatchInactiveIgnores() {
+    TrialWatch w;
+    CHECK(!w.active());
+    CHECK(w.observe(5, true, true).signal == Signal::Running);
+    w.start(10, 5);
+    CHECK(w.observe(20, true, true).signal == Signal::Reached);
+    CHECK(w.observe(0, false, false).signal == Signal::Running);
+    w.start(10, 5);
+    CHECK(w.active() && w.peak() == 0);
+}
+
+static void testPlannerGating() {
+    TrialPlanner flat;
+    CHECK(flat.record(false, 100));
+    for (int i = 1; i < 8; ++i)
+        CHECK(flat.record(false, 90));
+    CHECK(!flat.record(false, 100));
+    CHECK(flat.done() && flat.trials().size() == 9);
+
+    TrialPlanner slope;
+    CHECK(slope.record(false, 100));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 300));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 90));
+    CHECK(slope.record(false, 90));
+    CHECK(!slope.done() && slope.current() == -5);
+    for (int i = 0; i < 7; ++i)
+        CHECK(slope.record(false, 90));
+    CHECK(!slope.record(false, 90));
+    CHECK(slope.done() && slope.trials().size() == 17);
+}
+
+static void testShiftInputClamp() {
+    std::vector<In> in = {{0, 1, false, true}, {1, 1, false, false}, {2, 1, false, true}, {9, 1, false, false}};
+    std::vector<FF> fx;
+    size_t clamped = shiftFrames(in, fx, -3);
+    CHECK(clamped == 2);
+    CHECK(in[0].frame == 0 && in[1].frame == 1 && in[2].frame == 1 && in[3].frame == 6);
+
+    std::vector<In> up = {{0, 1, false, true}, {4, 1, false, false}};
+    clamped = shiftFrames(up, fx, 2);
+    CHECK(clamped == 0 && up[0].frame == 2 && up[1].frame == 6);
+}
+
+static void testFixStyle() {
+    std::vector<In> in = {{5, 1, false, true}, {9, 1, false, false}, {20, 1, false, true}};
+    std::vector<FF> none;
+    CHECK(inferFixStyle(in, none) == FixStyle::None);
+
+    std::vector<FF> perInput = {fix(5), fix(5), fix(9), fix(20)};
+    CHECK(inferFixStyle(in, perInput) == FixStyle::Input);
+
+    std::vector<FF> perFrame;
+    for (int f = 5; f < 40; ++f)
+        perFrame.push_back(fix(f));
+    CHECK(inferFixStyle(in, perFrame) == FixStyle::Frame);
 }
 
 static void testFuzz() {
@@ -266,6 +375,15 @@ int main() {
     testShift();
     testDecide();
     testPlanner();
+    testGraceFrames();
+    testWatchCompletion();
+    testWatchConsumedNeedsGrace();
+    testWatchDeathAfterLastInput();
+    testWatchRewindTolerance();
+    testWatchInactiveIgnores();
+    testPlannerGating();
+    testShiftInputClamp();
+    testFixStyle();
     testFuzz();
     if (failures == 0) std::printf("ALL ENGINE TESTS PASSED\n");
     else std::printf("%d FAILURES\n", failures);
